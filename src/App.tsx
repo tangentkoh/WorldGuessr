@@ -16,7 +16,7 @@ const photoAssets = import.meta.glob<string>('/写真/*.jpg', {
   query: '?url',
   import: 'default',
 })
-const TARGET_URL = 'https://tangentkoh.github.io/e382abe382b6e38395e383b9e383bfe383b3/'
+const TARGET_URL = 'https://tangentkoh.github.io/e382abe382b6e38395e382b9e383bfe383b3'
 const SECRET = 'THE SIGNAL IS BURIED UNDER THE ASHES. WAKE THE MACHINE. KAZAKHSTAN REMEMBERS WHAT THE WORLD CHOSE TO FORGET.'
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 const randomId = () => Array.from({ length: 7 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')
@@ -33,9 +33,9 @@ function photoUrl(id: string, awakened: boolean) {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
-  const [awakened, setAwakened] = useState(() => localStorage.getItem('wg-awakened') === 'true')
-  const [loops, setLoops] = useState(() => Number(localStorage.getItem('wg-loops') || 0))
-  const [round, setRound] = useState(() => localStorage.getItem('wg-awakened') === 'true' ? 1 : 0)
+  const [awakened, setAwakened] = useState(false)
+  const [loops, setLoops] = useState(0)
+  const [round, setRound] = useState(0)
   const [questions, setQuestions] = useState<Country[]>([])
   const [questionNo, setQuestionNo] = useState(0)
   const [question, setQuestion] = useState<Country>(countries[0])
@@ -51,6 +51,7 @@ export default function App() {
   const [tick, setTick] = useState(0)
   const [chatMessageStage, setChatMessageStage] = useState(0)
   const [signalReady, setSignalReady] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [recordId] = useState(randomId)
 
   useEffect(() => {
@@ -74,11 +75,11 @@ export default function App() {
 
   useEffect(() => {
     if (screen !== 'chat') return
-    const responseTimer = window.setTimeout(() => setChatMessageStage(1), 2500)
+    const responseTimer = window.setTimeout(() => setChatMessageStage(1), 3000)
     const finalTimer = window.setTimeout(() => {
       setChatMessageStage(2)
       setSignalReady(true)
-    }, 5800)
+    }, 6000)
     return () => {
       window.clearTimeout(responseTimer)
       window.clearTimeout(finalTimer)
@@ -133,49 +134,71 @@ export default function App() {
     if (round === 0) {
       const nextLoops = loops + 1
       setLoops(nextLoops)
-      localStorage.setItem('wg-loops', String(nextLoops))
     }
   }
 
+  function resetToHome() {
+    setRound(awakened ? 1 : 0)
+    setQuestionNo(0)
+    setElapsed(0)
+    setMistakes(0)
+    setWrong(false)
+    setRetryWait(false)
+    setScreen('home')
+  }
+
+  function refreshHome() {
+    if (updating) return
+    setCode('')
+    setNotice('')
+    setUpdating(true)
+    window.setTimeout(() => {
+      resetToHome()
+      setUpdating(false)
+    }, 1000)
+  }
+
   function refreshGame() {
+    if (updating) return
     const entered = code.trim()
     setCode('')
+    setNotice('')
+    setUpdating(true)
 
-    if (entered === '7290') {
-      if (!signalReady) {
-        setNotice('チャットの最後のメッセージを確認してから入力してください。')
+    window.setTimeout(() => {
+      if (entered === '7290') {
+        if (!signalReady) {
+          setNotice('チャットの最後のメッセージを確認してから入力してください。')
+          setUpdating(false)
+          return
+        }
+        setAwakened(true)
+        setRound(1)
+        setSignalReady(false)
+        setScreen('home')
+        setUpdating(false)
         return
       }
-      setAwakened(true)
-      localStorage.setItem('wg-awakened', 'true')
-      setRound(1)
-      setSignalReady(false)
-      setNotice('')
-      setScreen('home')
-      return
-    }
 
-    if (entered === countries[0].code) {
-      setRound(0)
-      setChatMessageStage(0)
-      setSignalReady(false)
-      setNotice('')
-      setScreen('chat')
-      return
-    }
+      if (entered === countries[0].code) {
+        setRound(0)
+        setChatMessageStage(0)
+        setSignalReady(false)
+        setScreen('chat')
+        setUpdating(false)
+        return
+      }
 
-    if (countries.some((country) => country.code === entered)) {
-      setNotice('')
-      setScreen('forbidden')
-      return
-    }
+      if (countries.some((country) => country.code === entered)) {
+        setScreen('forbidden')
+        setUpdating(false)
+        return
+      }
 
-    setNotice(entered ? 'コードが認識されません。初期画面に戻ります。' : '')
-    window.setTimeout(() => {
-      setRound(0)
-      setNotice('')
-      setScreen('home')
-    }, 450)
+      resetToHome()
+      setNotice(entered ? 'コードが認識されません。初期画面に戻りました。' : '')
+      setUpdating(false)
+    }, 1000)
   }
 
   async function shareResult() {
@@ -203,16 +226,16 @@ export default function App() {
         <div className="top-status"><span className="live-dot" /> ARCHIVE {awakened ? 'RESTORED' : 'ONLINE'} <span className="top-sep">/</span> <span className="mono">REC {recordId}</span></div>
         <div className="top-right"><span className="locale">JA / EN</span><span className="top-icon"><Radio size={15}/></span></div>
       </header>
-      {!awakened && (screen === 'result' || loops > 0) && <aside className="refresh-dock">
-        <button className="refresh-button" onClick={() => startGame(0)} title="もう一度"><RefreshCw size={15}/><span>もう一度</span></button>
-        <span className="code-separator">/</span>
-        <input aria-label="解除コード" inputMode="numeric" maxLength={4} placeholder="----" value={code}
-          onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-          onKeyDown={(event) => { if (event.key === 'Enter') refreshGame() }}/>
-        <button className="refresh-submit" onClick={refreshGame} aria-label="コードを送信"><ArrowRight size={15}/></button>
-        {notice && <span className="refresh-notice">{notice}</span>}
-      </aside>}
     </>}
+    {!awakened && (screen === 'result' || loops > 0) && <aside className="refresh-dock">
+      <button className="refresh-button" onClick={refreshHome} title="最初の画面へ" disabled={updating}><RefreshCw size={15}/><span>ホームへ</span></button>
+      <span className="code-separator">/</span>
+      <input aria-label="解除コード" inputMode="numeric" maxLength={4} placeholder="----" value={code} disabled={updating}
+        onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+        onKeyDown={(event) => { if (event.key === 'Enter') refreshGame() }}/>
+      <button className="refresh-submit" onClick={refreshGame} aria-label="コードを送信" disabled={updating}><ArrowRight size={15}/></button>
+      {notice && <span className="refresh-notice">{notice}</span>}
+    </aside>}
 
     {screen === 'home' && <section className="home-screen">
       <div className="home-meta"><span><span className="live-dot"/> QUIZ SYSTEM READY</span><span className="mono">GLOBAL EDITION</span></div>
@@ -282,15 +305,15 @@ export default function App() {
     {screen === 'result' && <section className="result-screen">
       <div className="result-orbit"><span/><span/><Globe2 size={32}/></div>
       <div className="eyebrow"><span>FIELD REPORT COMPLETE</span><span className="eyebrow-line"/><span>TRANSMISSION ENDED</span></div>
-      <p className="result-kicker">{round === 0 ? 'GOOD END / ARCHIVE LOGGED' : 'BAD END / WORLD RESTORED'}</p>
-      <h1>{round === 0 ? <>SURVEY<br/><em>COMPLETE.</em></> : <>THE WORLD<br/><em>REMAINS.</em></>}</h1>
-      <p className="result-copy">{round === 0 ? '5か所の調査を完了しました。記録を共有するか、隠されたコードを探してください。' : '世界は修復された。しかし、その代償を忘れてはならない。'}</p>
+      <p className="result-kicker">{round === 0 ? 'GOOD END / ARCHIVE LOGGED' : 'BAD END / SESSION COMPLETE'}</p>
+      <h1>{round === 0 ? <>SURVEY<br/><em>COMPLETE.</em></> : <>QUIZ<br/><em>COMPLETE.</em></>}</h1>
+      <p className="result-copy">{round === 0 ? '5か所の調査を完了しました。記録を共有するか、隠されたコードを探してください。' : 'お疲れさまでした。今回の結果を記録しました。'}</p>
       <div className="result-stats">
         <div><span>ELAPSED TIME</span><b>{formatTime(elapsed)}</b></div>
         <div><span>LOCATIONS FOUND</span><b>05 <i>/ 05</i></b></div>
         <div><span>FALSE SIGNALS</span><b>{String(mistakes).padStart(2, '0')}</b></div>
       </div>
-      {round === 1 && <div className="epilogue"><span>AFTERWORD / UNKNOWN</span><p>世界を変えるために、彼は自分の存在を差し出した。<br/>その選択を、記録に残しておく。</p></div>}
+      {round === 1 && <div className="epilogue"><span>AFTERWORD / NOTE</span><p>ご参加ありがとうございました。<br/>次回の挑戦もお待ちしています。</p></div>}
       <div className="result-actions">
         <button className="start-button" onClick={shareResult}>
           <span className="start-icon">{copied ? <Check size={18}/> : <Share2 size={17}/>}</span>
@@ -326,8 +349,7 @@ export default function App() {
             <p>このジャンプ先でキーワードを入力してください。解除ページの応答は自動では届きません。</p>
             <div className="signal-link">
               <span className="link-icon"><ArrowUpRight size={16}/></span>
-              <div><small>SECURE ACCESS POINT</small><b>signal.html <span>/</span></b><i>EXTERNAL ARCHIVE NODE</i></div>
-              <a href={TARGET_URL} target="_blank" rel="noopener noreferrer" aria-label="解除ページを別タブで開く"><ArrowUpRight size={15}/></a>
+              <div><small>JUMP DESTINATION / OPEN MANUALLY</small><code className="signal-url">{TARGET_URL}</code><i>EXTERNAL ARCHIVE NODE</i></div>
             </div>
             <div className="secret-string">
               <div><span>AUTHORIZATION KEY</span><button onClick={async () => {
@@ -350,7 +372,7 @@ export default function App() {
         {chatMessageStage >= 2 && <div className="system-message reply-message">
           <span className="system-icon"><Radio size={14}/></span>
           <div><b>UNKNOWN</b><small>UNKNOWN USER / 20XX/09/14 03:21</small>
-            <p>最後にゲームへ戻り、更新欄に番号 <strong className="reply-code-label">7290</strong> を入力して更新してください。正しい結末に変わったはずです。</p>
+            <p>最後にゲームへ戻り、解除ページに表示された番号を更新欄に入力してください。正しい結末に変わったはずです。</p>
             <small className="message-time">03:21 / 受信済み</small>
           </div>
         </div>}
@@ -358,8 +380,14 @@ export default function App() {
       </div>
       <div className="chat-compose"><Terminal size={15}/><span>解除ページのレスポンスを確認したら、数秒後に届く案内に従ってください。</span></div>
       <div className="chat-footer"><span>THIS CHANNEL IS MONITORED BY NO ONE.</span><span>LOCATION: UNKNOWN / ID: {recordId}</span></div>
-      {chatMessageStage >= 2 && <button className="chat-back" onClick={() => setScreen('result')}><ArrowRight size={14}/> ゲームに戻って7290を入力</button>}
+      {chatMessageStage >= 2 && <button className="chat-back" onClick={() => setScreen('result')}><ArrowRight size={14}/> ゲームに戻る</button>}
     </section>}
+
+    {updating && <div className="update-overlay" role="status" aria-live="polite">
+      <span className="update-spinner" aria-hidden="true"/>
+      <strong>UPDATING ARCHIVE</strong>
+      <span>記録を更新しています…</span>
+    </div>}
 
     <footer className="global-footer"><span>{awakened ? 'WORLD GUESSR' : 'WORLD GEOGRAPHY QUIZ'}</span><span>GENERAL KNOWLEDGE / GLOBAL EDITION</span><span>REV. 01.04 /</span></footer>
   </main>
