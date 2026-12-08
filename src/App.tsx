@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, Clock3, Copy, Crosshair, Globe2, RefreshCw, Radio, Share2, ShieldAlert, Skull, Terminal, X } from 'lucide-react'
 import countryData from '../国名.json'
 
@@ -18,10 +18,60 @@ const photoAssets = import.meta.glob<string>('/写真/*.jpg', {
 })
 const TARGET_URL = 'https://tangentkoh.github.io/e382abe382b6e38395e382b9e383bfe383b3'
 const SECRET = 'THE SIGNAL IS BURIED UNDER THE ASHES. WAKE THE MACHINE. KAZAKHSTAN REMEMBERS WHAT THE WORLD CHOSE TO FORGET.'
+const CHAT_MESSAGES = [
+  'はじめまして。',
+  '私はUNKNOWNです。',
+  'このゲームは元々、普通の教養ゲームでした。',
+  'しかし、未来にいる私が少しだけ内容を書き替えました。',
+  'あなたが見た退廃した写真。',
+  '『それ』は数年後の世界の様子です。',
+  '中央アジアの某国の秘密兵器によって、この惨状が引き起こされました。',
+  'このページにたどり着いたあなたに頼みたいことがあります。',
+  'この『未来』を変えてほしい。',
+  '(リンク)',
+  '(キーワード)',
+  'この『場所』で、『キーワード』を入力して下さい。',
+  '改変に成功すれば、何かしらのレスポンスがあるはずです。',
+  'レスポンスが来たのなら',
+  'そのコードを入力して『更新』して下さい。',
+  'ありがとう。',
+]
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 const randomId = () => Array.from({ length: 7 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')
 const shuffled = <T,>(items: T[]) => [...items].sort(() => Math.random() - 0.5)
 const formatTime = (ms: number) => (ms / 1000).toFixed(2) + 's'
+const formatChatTime = (index: number) => {
+  const minutesAfterMidnight = 3 * 60 + 17 + index * 3
+  const hours = String(Math.floor(minutesAfterMidnight / 60)).padStart(2, '0')
+  const minutes = String(minutesAfterMidnight % 60).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
+function copyWithFallback(text: string) {
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  const copied = document.execCommand('copy')
+  textarea.remove()
+  return copied
+}
+
+async function copyText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch (error) {
+      if (copyWithFallback(text)) return
+      throw error
+    }
+  }
+  if (!copyWithFallback(text)) throw new Error('Clipboard copy was not available.')
+}
 
 function photoUrl(id: string, awakened: boolean) {
   const suffix = awakened ? '' : 'd'
@@ -47,9 +97,11 @@ export default function App() {
   const [retryWait, setRetryWait] = useState(false)
   const [code, setCode] = useState('')
   const [copied, setCopied] = useState(false)
+  const [shareError, setShareError] = useState('')
   const [notice, setNotice] = useState('')
   const [tick, setTick] = useState(0)
   const [chatMessageStage, setChatMessageStage] = useState(0)
+  const chatEndRef = useRef<HTMLDivElement>(null)
   const [signalReady, setSignalReady] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [recordId] = useState(randomId)
@@ -69,22 +121,23 @@ export default function App() {
     const timeout = window.setTimeout(() => {
       setRetryWait(false)
       setWrong(false)
-    }, 1200)
+    }, 3000)
     return () => window.clearTimeout(timeout)
   }, [retryWait])
 
   useEffect(() => {
-    if (screen !== 'chat') return
-    const responseTimer = window.setTimeout(() => setChatMessageStage(1), 3000)
-    const finalTimer = window.setTimeout(() => {
-      setChatMessageStage(2)
-      setSignalReady(true)
-    }, 6000)
-    return () => {
-      window.clearTimeout(responseTimer)
-      window.clearTimeout(finalTimer)
-    }
-  }, [screen])
+    if (screen !== 'chat' || chatMessageStage >= CHAT_MESSAGES.length - 1) return
+    const timer = window.setTimeout(() => {
+      const nextStage = chatMessageStage + 1
+      setChatMessageStage(nextStage)
+      if (nextStage === CHAT_MESSAGES.length - 2) setSignalReady(true)
+    }, chatMessageStage === 12 ? 6000 : 3000)
+    return () => window.clearTimeout(timer)
+  }, [screen, chatMessageStage])
+
+  useEffect(() => {
+    if (screen === 'chat') chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [screen, chatMessageStage])
 
   const currentElapsed = useMemo(
     () => screen === 'playing' ? Math.max(0, Date.now() - startedAt) : elapsed,
@@ -203,16 +256,14 @@ export default function App() {
 
   async function shareResult() {
     const label = round === 1 ? 'BAD END' : 'GOOD END'
-    const text = `WORLD GUESSR / ${label}\n5問 / ${formatTime(elapsed)}\n誤答 ${mistakes}回`
+    const text = `WORLD GUESSR / ${label}\n5問 / ${formatTime(elapsed)}\n誤答 ${mistakes}回\n${location.href}`
     try {
-      if (navigator.share) await navigator.share({ title: 'WORLD GUESSR', text, url: location.href })
-      else {
-        await navigator.clipboard.writeText(`${text}\n${location.href}`)
-        setCopied(true)
-        window.setTimeout(() => setCopied(false), 1800)
-      }
+      setShareError('')
+      await copyText(text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
     } catch {
-      // The share sheet may be dismissed by the user.
+      setShareError('コピーできませんでした。ブラウザのクリップボード権限をご確認ください。')
     }
   }
 
@@ -296,7 +347,7 @@ export default function App() {
             <span className="status-symbol">{wrong ? <X size={15}/> : <Crosshair size={14}/>}</span>
             <span>{retryWait ? '位置を確認できません。少し待って再挑戦してください。' : wrong ? 'SIGNAL LOST / RETRY' : '回答を待っています'}</span>
           </div>
-          <div className="answer-note"><ShieldAlert size={14}/><span>誤答すると短い待ち時間のあと再挑戦できます。</span></div>
+          <div className="answer-note"><ShieldAlert size={14}/><span>誤答すると3秒間の待機後、再挑戦できます。</span></div>
         </div>
       </div>
       <div className="play-bottom"><span><Terminal size={13}/> ARCHIVE TERMINAL / FIELD NODE 00</span><span>CONNECTION <b>/</b> ENCRYPTED</span><span className="mono">ERRORS: {String(mistakes).padStart(2, '0')}</span></div>
@@ -307,7 +358,7 @@ export default function App() {
       <div className="eyebrow"><span>FIELD REPORT COMPLETE</span><span className="eyebrow-line"/><span>TRANSMISSION ENDED</span></div>
       <p className="result-kicker">{round === 0 ? 'GOOD END / ARCHIVE LOGGED' : 'BAD END / SESSION COMPLETE'}</p>
       <h1>{round === 0 ? <>SURVEY<br/><em>COMPLETE.</em></> : <>QUIZ<br/><em>COMPLETE.</em></>}</h1>
-      <p className="result-copy">{round === 0 ? '5か所の調査を完了しました。記録を共有するか、隠されたコードを探してください。' : 'お疲れさまでした。今回の結果を記録しました。'}</p>
+      <p className="result-copy">{round === 0 ? '5か所の調査を完了しました。記録を共有しましょう。' : 'お疲れさまでした。記録を共有しましょう。'}</p>
       <div className="result-stats">
         <div><span>ELAPSED TIME</span><b>{formatTime(elapsed)}</b></div>
         <div><span>LOCATIONS FOUND</span><b>05 <i>/ 05</i></b></div>
@@ -322,6 +373,7 @@ export default function App() {
         </button>
         <button className="return-button" onClick={() => setScreen('home')}><ArrowRight size={15}/> ホームへ戻る</button>
       </div>
+      {shareError && <p className="share-error" role="alert">{shareError}</p>}
       <div className="result-seal"><Skull size={22}/><span>RECORD<br/>SEALED</span></div>
     </section>}
 
@@ -340,47 +392,36 @@ export default function App() {
       </header>
       <div className="chat-body">
         <div className="chat-date"><span/> CONNECTION ESTABLISHED <span/></div>
-        <div className="system-message">
+        {CHAT_MESSAGES.slice(0, chatMessageStage + 1).map((message, index) => <div className="system-message reply-message" key={index}>
           <span className="system-icon"><Radio size={14}/></span>
           <div>
-            <b>UNKNOWN</b><small>UNKNOWN USER / 20XX/09/14 03:17</small>
-            <p>これは元々、普通の教養クイズ「WORLD GUESSR」でした。未来の私が、あなたに知らせるため「DEKADANS GUESSR」に書き換えました。</p>
-            <p>写真に写っているのは、数年後の世界です。中央アジアの秘密兵器が原因です。</p>
-            <p>このジャンプ先でキーワードを入力してください。解除ページの応答は自動では届きません。</p>
-            <div className="signal-link">
-              <span className="link-icon"><ArrowUpRight size={16}/></span>
-              <div><small>JUMP DESTINATION / OPEN MANUALLY</small><code className="signal-url">{TARGET_URL}</code><i>EXTERNAL ARCHIVE NODE</i></div>
-            </div>
-            <div className="secret-string">
-              <div><span>AUTHORIZATION KEY</span><button onClick={async () => {
-                await navigator.clipboard.writeText(SECRET)
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1400)
-              }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? 'COPIED' : 'COPY'}</button></div>
-              <code>{SECRET}</code>
-            </div>
-            <small className="message-time">03:18 / 受信済み</small>
+            <b>UNKNOWN</b><small>UNKNOWN USER / 20XX/09/14 {formatChatTime(index)}</small>
+            <p>{message}</p>
+            {index === 9 && <>
+              <div className="signal-link">
+                <span className="link-icon"><ArrowUpRight size={16}/></span>
+                <div><small>JUMP DESTINATION / OPEN MANUALLY</small><code className="signal-url">{TARGET_URL}</code><i>EXTERNAL ARCHIVE NODE</i></div>
+              </div>
+            </>}
+            {index === 10 && <>
+              <div className="secret-string">
+                <div><span>AUTHORIZATION KEY</span><button onClick={async () => {
+                  await navigator.clipboard.writeText(SECRET)
+                  setCopied(true)
+                  window.setTimeout(() => setCopied(false), 1400)
+                }}>{copied ? <Check size={13}/> : <Copy size={13}/>} {copied ? 'COPIED' : 'COPY'}</button></div>
+                <code>{SECRET}</code>
+              </div>
+            </>}
+            <small className="message-time">{formatChatTime(index)} / 受信済み</small>
           </div>
-        </div>
-        {chatMessageStage >= 1 && <div className="system-message reply-message">
-          <span className="system-icon"><Radio size={14}/></span>
-          <div><b>UNKNOWN</b><small>UNKNOWN USER / 20XX/09/14 03:20</small>
-            <p>もし改変に成功していれば、解除ページに何かしらのレスポンスが表示されているはずです。ここでは自動確認できません。</p>
-            <small className="message-time">03:20 / 受信済み</small>
-          </div>
-        </div>}
-        {chatMessageStage >= 2 && <div className="system-message reply-message">
-          <span className="system-icon"><Radio size={14}/></span>
-          <div><b>UNKNOWN</b><small>UNKNOWN USER / 20XX/09/14 03:21</small>
-            <p>最後にゲームへ戻り、解除ページに表示された番号を更新欄に入力してください。正しい結末に変わったはずです。</p>
-            <small className="message-time">03:21 / 受信済み</small>
-          </div>
-        </div>}
-        <div className="chat-date"><span/> {chatMessageStage >= 2 ? 'END OF TRANSMISSION' : 'WAITING FOR RESPONSE'} <span/></div>
+        </div>)}
+        <div ref={chatEndRef}/>
+        <div className="chat-date"><span/> {chatMessageStage >= CHAT_MESSAGES.length - 1 ? 'END OF TRANSMISSION' : 'WAITING FOR RESPONSE'} <span/></div>
       </div>
-      <div className="chat-compose"><Terminal size={15}/><span>解除ページのレスポンスを確認したら、数秒後に届く案内に従ってください。</span></div>
+      <div className="chat-compose"><Terminal size={15}/><span>メッセージは通常3秒ごとに届きます。解除ページの応答は自動では確認できません。</span></div>
       <div className="chat-footer"><span>THIS CHANNEL IS MONITORED BY NO ONE.</span><span>LOCATION: UNKNOWN / ID: {recordId}</span></div>
-      {chatMessageStage >= 2 && <button className="chat-back" onClick={() => setScreen('result')}><ArrowRight size={14}/> ゲームに戻る</button>}
+      {chatMessageStage >= CHAT_MESSAGES.length - 2 && <button className="chat-back" onClick={() => setScreen('result')}><ArrowRight size={14}/> ゲームに戻る</button>}
     </section>}
 
     {updating && <div className="update-overlay" role="status" aria-live="polite">

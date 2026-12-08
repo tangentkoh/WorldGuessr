@@ -35,6 +35,11 @@
   user-select: text;
 }
 
+.share-error {
+  color: #e19b8b;
+  font-size: 11px;
+}
+
 .start-button,
 .choice {
   color: #e9e8df;
